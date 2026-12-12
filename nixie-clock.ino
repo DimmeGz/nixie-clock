@@ -1,34 +1,45 @@
-// nixie-clock — Step 3: an ESP32 drives the tube through a K155ID1 decoder.
-// Counts 0->9 once per second. One tube, no shift registers yet (direct GPIO).
+// nixie-clock — Step 4: an ESP32 drives the tube through a 74HC595 + K155ID1.
+// Counts 0->9 once per second. Still one tube, but the BCD code now travels
+// through a shift register instead of four direct GPIOs.
+//
+// Why the 595: four tubes need 4x4 = 16 outputs. Instead of 16 GPIOs we clock
+// the bits out serially on 3 pins; one 595 gives 8 outputs, two chained give 16.
+// Here we use only the low nibble (Q0..Q3) to feed a single decoder.
 //
 // Hardware:
-//   ESP32 -> 4 BCD inputs of the K155ID1 decoder (= SN74141)
+//   ESP32 3 pins -> 74HC595 (DATA/CLOCK/LATCH)
+//   595 Q0..Q3   -> 4 BCD inputs of the K155ID1 decoder (= SN74141)
 //   decoder outputs -> cathodes of an IN-12 nixie tube
-//   tube anode -> ~15-20k resistor -> ~190 V (NCH6100HV module)
-//   common ground: ESP GND = decoder GND = HV module GND
+//   tube anode -> ~20k resistor -> ~190 V (NCH6100HV module), ~2.8 mA/digit
+//   common ground: ESP GND = 595 GND = decoder GND = HV module GND
 //
-// Logic levels: a 3.3 V GPIO reads as TTL "1" (threshold ~2 V) -> direct wiring.
+// 595 pin notes (DIP-16):
+//   VCC(16) and /MR(10) -> ESP 3V3   (run the 595 at 3.3 V so the ESP's 3.3 V
+//                                      logic highs are safely in spec)
+//   GND(8)  and /OE(13) -> GND
+//   DATA(14)=GPIO16, CLOCK(11)=GPIO17, LATCH(12)=GPIO18
+//   Q0=pin15, Q1=pin1, Q2=pin2, Q3=pin3  ->  decoder A/B/C/D (pins 3/6/7/4)
 
-// 4 ESP pins -> decoder inputs (these GPIOs are free on the D0WD/WROOM)
-const int PIN_A = 16;  // BCD bit 0 (x1) -> decoder pin 3 (A)
-const int PIN_B = 17;  // BCD bit 1 (x2) -> decoder pin 6 (B)
-const int PIN_C = 18;  // BCD bit 2 (x4) -> decoder pin 7 (C)
-const int PIN_D = 19;  // BCD bit 3 (x8) -> decoder pin 4 (D)
+const int PIN_DATA  = 16;  // 595 pin 14 (DS)   — serial data
+const int PIN_CLOCK = 17;  // 595 pin 11 (SHCP) — shift clock
+const int PIN_LATCH = 18;  // 595 pin 12 (STCP) — storage/latch clock
 
-const int bcdPins[4] = {PIN_A, PIN_B, PIN_C, PIN_D};
-
-// Put the 4-bit BCD code of digit n (0-9) onto the 4 pins.
+// Push one byte into the 595 and latch it onto the outputs.
+// The low nibble (bits 0..3) lands on Q0..Q3 = decoder A/B/C/D.
+// With MSBFIRST, bit0 is shifted out last and ends up on Q0 — so the byte
+// value n maps straight onto the BCD inputs. The high nibble stays 0 for now
+// (that is the second decoder, added later).
 void showDigit(int n) {
-  for (int i = 0; i < 4; i++) {
-    digitalWrite(bcdPins[i], (n >> i) & 1);  // bit i of n -> pin i
-  }
+  digitalWrite(PIN_LATCH, LOW);                 // freeze outputs while shifting
+  shiftOut(PIN_DATA, PIN_CLOCK, MSBFIRST, n);   // clock 8 bits in
+  digitalWrite(PIN_LATCH, HIGH);                // copy all 8 bits to Q0..Q7
 }
 
 void setup() {
   Serial.begin(115200);
-  for (int i = 0; i < 4; i++) {
-    pinMode(bcdPins[i], OUTPUT);
-  }
+  pinMode(PIN_DATA, OUTPUT);
+  pinMode(PIN_CLOCK, OUTPUT);
+  pinMode(PIN_LATCH, OUTPUT);
 }
 
 void loop() {
