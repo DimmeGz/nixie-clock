@@ -1,0 +1,10 @@
+# Arduino / build artifacts
+build/
+*.bin
+*.elf
+*.hex
+*.map
+
+# editors
+.vscode/
+.DS_Store
