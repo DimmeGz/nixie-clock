@@ -1,17 +1,16 @@
-// nixie-clock — Step 5: two IN-12 tubes from ONE 74HC595, counts 00..99.
-// One shift register feeds both decoders:
-//   Q0..Q3 -> decoder #1 -> LEFT  tube (tens)
-//   Q4..Q7 -> decoder #2 -> RIGHT tube (units)
-// 2 tubes x 4 BCD = 8 lines = exactly Q0..Q7. A second 595 (chained via Q7S)
-// is only needed for tubes 3 and 4.
+// nixie-clock — Step 6: four tubes via TWO chained 74HC595s.
+// 16 outputs = 4 decoders = 4 tubes, still only 3 ESP pins.
 //
-// Hardware:
-//   ESP32 3 pins -> 74HC595 -> two K155ID1 decoders -> two IN-12 tubes
-//   each decoder: VCC=5 V, GND ; each tube: own ~20k anode resistor -> ~190 V
-//   common ground: ESP = 595 = both decoders = HV module
+//   chip #1 Q0..Q3 -> decoder #1 -> tube 1
+//   chip #1 Q4..Q7 -> decoder #2 -> tube 2
+//   chip #2 Q0..Q3 -> decoder #3 -> tube 3
+//   chip #2 Q4..Q7 -> decoder #4 -> tube 4
+//
+// Chain: #1 Q7S(9) -> #2 DS(14); CLOCK and LATCH are shared by both chips;
+// DATA from the ESP goes to #1 only.
 //
 // 595: DATA(14)=GPIO16, CLOCK(11)=GPIO17, LATCH(12)=GPIO18
-//      VCC(16)+/MR(10) -> 3V3,  GND(8)+/OE(13) -> GND
+//      VCC(16)+/MR(10)->3V3,  GND(8)+/OE(13)->GND
 
 const int PIN_DATA  = 16;
 const int PIN_CLOCK = 17;
@@ -19,40 +18,41 @@ const int PIN_LATCH = 18;
 
 const byte BLANK = 0xF;   // nibble value that blanks a decoder (codes 10..15)
 
-// Push one byte to the 595 and latch it. Bit i of b -> output Qi.
-void sendByte(byte b) {
+// Push 16 bits (two chips) and latch. The FIRST byte shifted travels all the
+// way through chip #1 into chip #2; the SECOND stays in chip #1. So to set a
+// given pair of bytes, send chip #2's byte first.
+void send16(byte chip1, byte chip2) {
   digitalWrite(PIN_LATCH, LOW);
-  shiftOut(PIN_DATA, PIN_CLOCK, MSBFIRST, b);
-  digitalWrite(PIN_LATCH, HIGH);
+  shiftOut(PIN_DATA, PIN_CLOCK, MSBFIRST, chip2);   // ends up in chip #2
+  shiftOut(PIN_DATA, PIN_CLOCK, MSBFIRST, chip1);   // ends up in chip #1
+  digitalWrite(PIN_LATCH, HIGH);                     // all 16 outputs latch together
 }
 
-// Count 00..99 across both tubes: tens on the left, units on the right.
-//   low nibble  (Q0..Q3) = tens  -> left
-//   high nibble (Q4..Q7) = units -> right
-void countBoth() {
-  for (int n = 0; n <= 99; n++) {
-    int tens  = (n / 10) % 10;
-    int units = n % 10;
-    sendByte((units << 4) | tens);
-    Serial.printf("Show: %02d\n", n);
-    delay(150);
-  }
+// Show one BCD digit on each of the four tubes (t1..t4). Use BLANK to hide one.
+//   chip #1: low nibble = t1, high nibble = t2
+//   chip #2: low nibble = t3, high nibble = t4
+void showFour(int t1, int t2, int t3, int t4) {
+  byte chip1 = (t2 << 4) | (t1 & 0xF);
+  byte chip2 = (t4 << 4) | (t3 & 0xF);
+  send16(chip1, chip2);
 }
 
-// --- Debug helpers: call one from loop() instead of countBoth() to light a
-// --- single tube and blank the other (useful when adding/replacing a tube).
-void testLeft() {   // left tube only: Q0..Q3, right blanked
+// --- TEST: the same digit on all four tubes, 0..9. Any odd tube stands out.
+void demoAll() {
   for (int d = 0; d <= 9; d++) {
-    sendByte((BLANK << 4) | d);
-    Serial.printf("left: %d\n", d);
+    showFour(d, d, d, d);
+    Serial.printf("all: %d\n", d);
     delay(700);
   }
 }
 
-void testRight() {  // right tube only: Q4..Q7, left blanked
+// --- DEBUG: light ONE tube (which = 1..4), blank the other three.
+void testTube(int which) {
   for (int d = 0; d <= 9; d++) {
-    sendByte((d << 4) | BLANK);
-    Serial.printf("right: %d\n", d);
+    int v[4] = {BLANK, BLANK, BLANK, BLANK};
+    v[which - 1] = d;
+    showFour(v[0], v[1], v[2], v[3]);
+    Serial.printf("tube %d: %d\n", which, d);
     delay(700);
   }
 }
@@ -65,5 +65,7 @@ void setup() {
 }
 
 void loop() {
-  countBoth();
+  demoAll();
+  // Debug a single tube instead:
+  // testTube(1);   // 1..4
 }
