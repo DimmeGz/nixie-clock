@@ -8,3 +8,6 @@ build/
 # editors
 .vscode/
 .DS_Store
+
+# secrets — WiFi credentials live here, never commit
+secrets.h
