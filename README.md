@@ -6,7 +6,7 @@ A learning project: start on Arduino (quick "first light under code"), then rewr
 
 ## Status
 
-**Step 6** — four tubes from **two chained 74HC595s**, all from the same three ESP pins. `#1 Q7S -> #2 DS` (CLOCK and LATCH shared) gives 16 outputs = 4 decoders = 4 tubes. `send16()` shifts two bytes (chip #2 first, chip #1 second) and latches both together; `showFour()` maps four BCD digits onto the tubes. Bring-up: `demoAll()` shows the same digit on all four, `testTube(n)` isolates one. Next: real time over NTP.
+**Step 7** — real time over **NTP**. Wi-Fi in STA mode (credentials from a gitignored `secrets.h`), SNTP from `pool.ntp.org`, and the Europe/Kyiv POSIX timezone with automatic DST — all set up by one `configTzTime()`. The ESP32 then keeps time on its own and resyncs in the background; `loop()` reads its internal clock once a second and `showTime()` drives HH:MM onto the four tubes. Until a valid time arrives (Wi-Fi/NTP still coming up), a boot "slot machine" spins all four tubes: a clear not-ready signal that also sweeps every cathode. No colon yet (needs the MPSA42), so HH:MM shows as four bare digits. The hardware is unchanged from Step 6 — four tubes from two chained 74HC595s: `send16()` shifts two bytes (chip #2 first, chip #1 second) and latches both together, `showFour()` maps four BCD digits onto the tubes. Next: the INS-1 neon colon.
 
 ## Hardware / wiring
 
@@ -39,11 +39,12 @@ Common ground: ESP GND = both 595s = all decoders = HV module GND.
 - Arduino IDE 2.x, **esp32 by Espressif** package.
 - Board: **ESP32 Dev Module**, port `/dev/ttyUSB0`.
 - Upload: hold the **BOOT/IO0** button during `Connecting…`.
-- Debug: Serial Monitor @ **115200**. `demoAll()` lights the same digit on all four tubes; `testTube(1..4)` drives one tube and blanks the rest (decoder code `0xF`).
+- First run: copy `secrets.h.example` to `secrets.h` and fill in your Wi-Fi SSID/password (`secrets.h` is gitignored).
+- Debug: Serial Monitor @ **115200** prints Wi-Fi/NTP progress. Bring-up helpers (not called by default) live at the bottom of the sketch: `demoAll()` lights the same digit on all four tubes, `testTube(1..4)` drives one tube and blanks the rest (decoder code `0xF`).
 
 ## Roadmap
 
-- Real time: **NTP** (ESP32 Wi-Fi), Europe/Kyiv timezone. Wi-Fi credentials live in a gitignored `secrets.h`.
 - Neon colon (INS-1) + decimal point — via `MPSA42` HV switches from a GPIO.
-- Cathode anti-poisoning.
+- Move Wi-Fi credentials out of `secrets.h` into NVS, set via a provisioning portal (AP mode) instead of a recompile.
+- Cathode anti-poisoning — the boot spin already exercises the cathodes; add a periodic routine.
 - Later: rewrite on **ESP-IDF** (hand-written drivers).
